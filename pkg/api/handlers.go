@@ -83,7 +83,7 @@ func (srv *Server) serveChannelZChannels() http.HandlerFunc {
 			rows = append(rows, channelRow{
 				ID:        ch.GetRef().GetChannelId(),
 				Name:      ch.GetRef().GetName(),
-				State:     d.GetState().String(),
+				State:     d.GetState().GetState().String(),
 				Target:    d.GetTarget(),
 				CreatedAt: renderTime(d.GetTrace().GetCreationTimestamp().AsTime()),
 				//nolint:gosec // G203: HTML is server-generated and trusted
@@ -312,7 +312,7 @@ func (srv *Server) serveChannelZSubChannel() http.HandlerFunc {
 			ID:        ch.GetRef().GetSubchannelId(),
 			Name:      ch.GetRef().GetName(),
 			Type:      "Subchannel",
-			State:     d.GetState().String(),
+			State:     d.GetState().GetState().String(),
 			Target:    d.GetTarget(),
 			CreatedAt: renderTime(d.GetTrace().GetCreationTimestamp().AsTime()),
 			//nolint:gosec // G203: HTML is server-generated and trusted
@@ -455,7 +455,7 @@ func (srv *Server) serveChannelZChannel() http.HandlerFunc {
 			ID:        ch.GetRef().GetChannelId(),
 			Name:      ch.GetRef().GetName(),
 			Type:      "Channel",
-			State:     d.GetState().String(),
+			State:     d.GetState().GetState().String(),
 			Target:    d.GetTarget(),
 			CreatedAt: renderTime(d.GetTrace().GetCreationTimestamp().AsTime()),
 			//nolint:gosec // G203: HTML is server-generated and trusted

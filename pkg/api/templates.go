@@ -814,17 +814,17 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
     <title>Channelz DAG Visualization</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            height: 100%;
+            overflow: hidden;
+        }
         body {
             font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: #111827;
             color: #f3f4f6;
+            display: flex;
+            flex-direction: column;
         }
-        .header {
-            padding: 16px 24px;
-            background: #1f2937;
-            border-bottom: 1px solid #374151;
-        }
-        .header h1 { font-size: 18px; font-weight: 600; }
         .nav-links {
             padding: 12px 24px;
             background: #1f2937;
@@ -844,6 +844,7 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
             display: flex;
             gap: 32px;
             flex-wrap: wrap;
+            justify-content: center;
         }
         .stat { text-align: center; min-width: 70px; }
         .stat-value { font-size: 24px; font-weight: 700; }
@@ -856,6 +857,7 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
             border-bottom: 1px solid #374151;
             flex-wrap: wrap;
             align-items: center;
+            justify-content: center;
         }
         .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #d1d5db; }
         .legend-color { width: 14px; height: 14px; border-radius: 4px; }
@@ -887,7 +889,7 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
         }
         .layout-btn:hover { background: #4b5563; }
         .layout-btn.active { background: #3b82f6; border-color: #3b82f6; color: #fff; }
-        .container { display: flex; height: calc(100vh - 200px); }
+        .container { display: flex; flex: 1; min-height: 0; }
         .dag-panel {
             flex: 1;
             overflow: hidden;
@@ -971,9 +973,6 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
     </style>
 </head>
 <body>
-    <div class="header">
-        <h1>Channelz DAG Visualization</h1>
-    </div>
     <div class="nav-links">
         <a href="/channelz/">Index</a>
         <a href="/channelz/channels/">Channels Table</a>
