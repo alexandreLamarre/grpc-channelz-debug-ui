@@ -1139,6 +1139,31 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
             });
         }
     }
+
+    // Listen for iframe navigation to highlight corresponding nodes
+    (function() {
+        const frame = document.getElementById('detail-frame');
+        if (!frame) return;
+
+        frame.addEventListener('load', function() {
+            try {
+                // Get the iframe's current URL
+                const frameUrl = frame.contentWindow.location.href;
+                if (!frameUrl || frameUrl === 'about:blank') return;
+
+                // Extract the path portion (e.g., /channelz/channel/123?view=card)
+                const url = new URL(frameUrl);
+                const pathWithQuery = url.pathname + url.search;
+
+                // Find and highlight the matching node
+                if (window.selectNodeByUrl) {
+                    window.selectNodeByUrl(pathWithQuery);
+                }
+            } catch (e) {
+                // Cross-origin or other access errors - silently ignore
+            }
+        });
+    })();
     </script>
 </body>
 </html>
