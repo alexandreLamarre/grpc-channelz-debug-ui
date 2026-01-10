@@ -33,6 +33,22 @@ type socketRow struct {
 	RemoteAddr string
 	RemoteName string
 	Security   string
+	// Stream stats
+	StreamsStarted   int64
+	StreamsSucceeded int64
+	StreamsFailed    int64
+	// Message stats
+	MessagesSent     int64
+	MessagesReceived int64
+	KeepAlivesSent   int64
+	// Timestamps
+	LastLocalStreamCreated  string
+	LastRemoteStreamCreated string
+	LastMessageSent         string
+	LastMessageReceived     string
+	// Flow control
+	LocalFlowControlWindow  string
+	RemoteFlowControlWindow string
 }
 
 type serverRow struct {

@@ -374,14 +374,38 @@ func (srv *Server) serveChannelZSocket() http.HandlerFunc {
 			return
 		}
 		sock := resp.GetSocket()
+		data := sock.GetData()
+
+		// Format flow control windows
+		localFCW := "-"
+		if fcw := data.GetLocalFlowControlWindow(); fcw != nil {
+			localFCW = strconv.FormatInt(fcw.GetValue(), 10)
+		}
+		remoteFCW := "-"
+		if fcw := data.GetRemoteFlowControlWindow(); fcw != nil {
+			remoteFCW = strconv.FormatInt(fcw.GetValue(), 10)
+		}
+
 		rows := []socketRow{
 			{
-				ID:         sock.Ref.GetSocketId(),
-				Name:       sock.GetRef().GetName(),
-				LocalAddr:  sock.GetLocal().String(),
-				RemoteAddr: sock.GetRemote().String(),
-				RemoteName: sock.GetRemoteName(),
-				Security:   sock.GetSecurity().String(),
+				ID:                      sock.Ref.GetSocketId(),
+				Name:                    sock.GetRef().GetName(),
+				LocalAddr:               sock.GetLocal().String(),
+				RemoteAddr:              sock.GetRemote().String(),
+				RemoteName:              sock.GetRemoteName(),
+				Security:                sock.GetSecurity().String(),
+				StreamsStarted:          data.GetStreamsStarted(),
+				StreamsSucceeded:        data.GetStreamsSucceeded(),
+				StreamsFailed:           data.GetStreamsFailed(),
+				MessagesSent:            data.GetMessagesSent(),
+				MessagesReceived:        data.GetMessagesReceived(),
+				KeepAlivesSent:          data.GetKeepAlivesSent(),
+				LastLocalStreamCreated:  renderTime(data.GetLastLocalStreamCreatedTimestamp().AsTime()),
+				LastRemoteStreamCreated: renderTime(data.GetLastRemoteStreamCreatedTimestamp().AsTime()),
+				LastMessageSent:         renderTime(data.GetLastMessageSentTimestamp().AsTime()),
+				LastMessageReceived:     renderTime(data.GetLastMessageReceivedTimestamp().AsTime()),
+				LocalFlowControlWindow:  localFCW,
+				RemoteFlowControlWindow: remoteFCW,
 			},
 		}
 

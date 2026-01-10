@@ -324,6 +324,14 @@ tr:nth-child(even) { background-color: #dddddd; }
 	<th>remote addr</th>
 	<th>remote name</th>
 	<th>security</th>
+	<th>streams started</th>
+	<th>streams succeeded</th>
+	<th>streams failed</th>
+	<th>messages sent</th>
+	<th>messages received</th>
+	<th>keep-alives sent</th>
+	<th>local flow control</th>
+	<th>remote flow control</th>
 </tr>
 {{range .}}
 <tr>
@@ -333,6 +341,14 @@ tr:nth-child(even) { background-color: #dddddd; }
 	<td>{{.RemoteAddr}}</td>
 	<td>{{.RemoteName}}</td>
 	<td>{{.Security}}</td>
+	<td>{{.StreamsStarted}}</td>
+	<td>{{.StreamsSucceeded}}</td>
+	<td>{{.StreamsFailed}}</td>
+	<td>{{.MessagesSent}}</td>
+	<td>{{.MessagesReceived}}</td>
+	<td>{{.KeepAlivesSent}}</td>
+	<td>{{.LocalFlowControlWindow}}</td>
+	<td>{{.RemoteFlowControlWindow}}</td>
 </tr>
 {{end}}
 </table>
@@ -401,6 +417,43 @@ h1 {
 	border-radius: 4px;
 	display: inline-block;
 }
+.stats-grid {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 12px;
+	margin-bottom: 12px;
+}
+.stat-box {
+	background: #374151;
+	border-radius: 6px;
+	padding: 10px;
+	text-align: center;
+}
+.stat-value {
+	font-size: 20px;
+	font-weight: 700;
+	color: #fff;
+}
+.stat-value.success { color: #4ade80; }
+.stat-value.error { color: #f87171; }
+.stat-label {
+	font-size: 10px;
+	color: #9ca3af;
+	text-transform: uppercase;
+}
+.section-title {
+	font-size: 12px;
+	font-weight: 600;
+	color: #9ca3af;
+	text-transform: uppercase;
+	letter-spacing: 0.5px;
+	margin: 16px 0 8px 0;
+}
+.two-col {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+}
 </style>
 </head>
 <body>
@@ -441,6 +494,77 @@ h1 {
 		<div class="field-value">{{.Security}}</div>
 	</div>
 	{{end}}
+</div>
+
+<div class="card">
+	<div class="section-title">Stream Statistics</div>
+	<div class="stats-grid">
+		<div class="stat-box">
+			<div class="stat-value">{{.StreamsStarted}}</div>
+			<div class="stat-label">Started</div>
+		</div>
+		<div class="stat-box">
+			<div class="stat-value success">{{.StreamsSucceeded}}</div>
+			<div class="stat-label">Succeeded</div>
+		</div>
+		<div class="stat-box">
+			<div class="stat-value error">{{.StreamsFailed}}</div>
+			<div class="stat-label">Failed</div>
+		</div>
+	</div>
+	<div class="section-title">Message Statistics</div>
+	<div class="stats-grid">
+		<div class="stat-box">
+			<div class="stat-value">{{.MessagesSent}}</div>
+			<div class="stat-label">Sent</div>
+		</div>
+		<div class="stat-box">
+			<div class="stat-value">{{.MessagesReceived}}</div>
+			<div class="stat-label">Received</div>
+		</div>
+		<div class="stat-box">
+			<div class="stat-value">{{.KeepAlivesSent}}</div>
+			<div class="stat-label">Keep-Alives</div>
+		</div>
+	</div>
+</div>
+
+<div class="card">
+	<div class="section-title">Flow Control Windows</div>
+	<div class="two-col">
+		<div class="field">
+			<div class="field-label">Local Window</div>
+			<div class="field-value mono">{{.LocalFlowControlWindow}}</div>
+		</div>
+		<div class="field">
+			<div class="field-label">Remote Window</div>
+			<div class="field-value mono">{{.RemoteFlowControlWindow}}</div>
+		</div>
+	</div>
+</div>
+
+<div class="card">
+	<div class="section-title">Timestamps</div>
+	<div class="two-col">
+		<div class="field">
+			<div class="field-label">Last Local Stream Created</div>
+			<div class="field-value">{{.LastLocalStreamCreated}}</div>
+		</div>
+		<div class="field">
+			<div class="field-label">Last Remote Stream Created</div>
+			<div class="field-value">{{.LastRemoteStreamCreated}}</div>
+		</div>
+	</div>
+	<div class="two-col">
+		<div class="field">
+			<div class="field-label">Last Message Sent</div>
+			<div class="field-value">{{.LastMessageSent}}</div>
+		</div>
+		<div class="field">
+			<div class="field-label">Last Message Received</div>
+			<div class="field-value">{{.LastMessageReceived}}</div>
+		</div>
+	</div>
 </div>
 {{end}}
 </body>
