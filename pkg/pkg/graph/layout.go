@@ -409,26 +409,21 @@ func (f *ForceDirectedLayout) computeCenter(nodes []*forceNode) (float64, float6
 // Hierarchical Force Layout (hybrid approach)
 // =============================================================================
 
-// HierarchicalForceLayout combines hierarchical layering with force-directed positioning
-// within each layer. This preserves the DAG structure while reducing edge crossings.
+// HierarchicalForceLayout combines hierarchical layering with subtree-based positioning.
+// Children are positioned directly below their parents, with subtree widths calculated
+// to prevent overlap.
 type HierarchicalForceLayout struct {
-	Config          LayoutConfig
-	LayerSpacing    int
-	Iterations      int
-	RepulsionForce  float64
-	AttractionForce float64
-	Damping         float64
+	Config       LayoutConfig
+	LayerSpacing int
+	NodeSpacing  int
 }
 
 // NewHierarchicalForceLayout creates a hybrid layout
 func NewHierarchicalForceLayout() *HierarchicalForceLayout {
 	return &HierarchicalForceLayout{
-		Config:          DefaultLayoutConfig(),
-		LayerSpacing:    150,
-		Iterations:      150,
-		RepulsionForce:  15000.0, // Strong repulsion to prevent overlap
-		AttractionForce: 0.08,
-		Damping:         0.85,
+		Config:       DefaultLayoutConfig(),
+		LayerSpacing: 100,
+		NodeSpacing:  30,
 	}
 }
 
@@ -437,12 +432,18 @@ func (h *HierarchicalForceLayout) Layout(nodes map[string]*DagNode, edges []DagE
 		return h.Config.MinWidth, h.Config.MinHeight
 	}
 
-	// Step 1: Assign layers using BFS (same as hierarchical)
+	// Build adjacency lists
+	children := make(map[string][]string)
+	parents := make(map[string][]string)
 	hasIncoming := make(map[string]bool)
+
 	for _, edge := range edges {
+		children[edge.From] = append(children[edge.From], edge.To)
+		parents[edge.To] = append(parents[edge.To], edge.From)
 		hasIncoming[edge.To] = true
 	}
 
+	// Find roots (nodes with no incoming edges)
 	var roots []string
 	for id := range nodes {
 		if !hasIncoming[id] {
@@ -451,13 +452,7 @@ func (h *HierarchicalForceLayout) Layout(nodes map[string]*DagNode, edges []DagE
 	}
 	sort.Strings(roots)
 
-	children := make(map[string][]string)
-	parents := make(map[string][]string)
-	for _, edge := range edges {
-		children[edge.From] = append(children[edge.From], edge.To)
-		parents[edge.To] = append(parents[edge.To], edge.From)
-	}
-
+	// Assign layers using BFS
 	layers := make(map[string]int)
 	queue := make([]string, 0, len(nodes))
 	for _, root := range roots {
@@ -470,7 +465,9 @@ func (h *HierarchicalForceLayout) Layout(nodes map[string]*DagNode, edges []DagE
 		queue = queue[1:]
 		currentLayer := layers[nodeID]
 
-		for _, childID := range children[nodeID] {
+		childList := children[nodeID]
+		sort.Strings(childList)
+		for _, childID := range childList {
 			if _, assigned := layers[childID]; !assigned {
 				layers[childID] = currentLayer + 1
 				queue = append(queue, childID)
@@ -478,168 +475,159 @@ func (h *HierarchicalForceLayout) Layout(nodes map[string]*DagNode, edges []DagE
 		}
 	}
 
+	// Handle orphan nodes
 	for id := range nodes {
 		if _, ok := layers[id]; !ok {
 			layers[id] = 0
 		}
 	}
 
-	// Step 2: Group by layer
-	layerNodes := make(map[int][]*DagNode)
+	// Find max layer
 	maxLayer := 0
-	for id, layer := range layers {
-		layerNodes[layer] = append(layerNodes[layer], nodes[id])
+	for _, layer := range layers {
 		if layer > maxLayer {
 			maxLayer = layer
 		}
 	}
 
-	// Step 3: Use force simulation to position nodes within layers (horizontal only)
-	// Nodes in the same layer repel each other
-	// Nodes are attracted to the average X of their parents/children
+	// Track which nodes have been positioned (for shared children in DAG)
+	positioned := make(map[string]bool)
+	nodeX := make(map[string]float64)
 
-	type simNode struct {
-		node *DagNode
-		x    float64
-		vx   float64
-		fx   float64
-	}
+	// Calculate subtree width for each node (memoized)
+	subtreeWidth := make(map[string]float64)
+	var calcSubtreeWidth func(nodeID string) float64
+	calcSubtreeWidth = func(nodeID string) float64 {
+		if w, ok := subtreeWidth[nodeID]; ok {
+			return w
+		}
 
-	simNodes := make(map[string]*simNode)
+		childList := children[nodeID]
+		if len(childList) == 0 {
+			subtreeWidth[nodeID] = float64(h.Config.NodeWidth)
+			return subtreeWidth[nodeID]
+		}
 
-	// Initialize with spread positions (ensuring no initial overlap)
-	initialSpacing := h.Config.NodeWidth + 60 // node width + comfortable gap
-	for layer := 0; layer <= maxLayer; layer++ {
-		layerNodeList := layerNodes[layer]
-		sort.Slice(layerNodeList, func(i, j int) bool {
-			return layerNodeList[i].ID < layerNodeList[j].ID
-		})
-		for i, node := range layerNodeList {
-			simNodes[node.ID] = &simNode{
-				node: node,
-				x:    float64(h.Config.Padding + i*initialSpacing),
+		// Sort children for consistent ordering
+		sort.Strings(childList)
+
+		// Sum up children's subtree widths
+		totalChildWidth := 0.0
+		for i, childID := range childList {
+			totalChildWidth += calcSubtreeWidth(childID)
+			if i > 0 {
+				totalChildWidth += float64(h.NodeSpacing)
 			}
 		}
+
+		// Subtree width is max of node width and children's total width
+		nodeWidth := float64(h.Config.NodeWidth)
+		if totalChildWidth > nodeWidth {
+			subtreeWidth[nodeID] = totalChildWidth
+		} else {
+			subtreeWidth[nodeID] = nodeWidth
+		}
+		return subtreeWidth[nodeID]
 	}
 
-	// Run simulation
-	for iter := 0; iter < h.Iterations; iter++ {
-		// Reset forces
-		for _, sn := range simNodes {
-			sn.fx = 0
+	// Calculate subtree widths for all nodes
+	for id := range nodes {
+		calcSubtreeWidth(id)
+	}
+
+	// Position nodes using DFS from roots
+	var positionSubtree func(nodeID string, xStart float64)
+	positionSubtree = func(nodeID string, xStart float64) {
+		if positioned[nodeID] {
+			return
+		}
+		positioned[nodeID] = true
+
+		// Center this node within its subtree width
+		sw := subtreeWidth[nodeID]
+		nodeX[nodeID] = xStart + sw/2 - float64(h.Config.NodeWidth)/2
+
+		// Position children
+		childList := children[nodeID]
+		if len(childList) == 0 {
+			return
+		}
+		sort.Strings(childList)
+
+		// Calculate starting X for children to be centered under parent
+		totalChildWidth := 0.0
+		for i, childID := range childList {
+			totalChildWidth += subtreeWidth[childID]
+			if i > 0 {
+				totalChildWidth += float64(h.NodeSpacing)
+			}
 		}
 
-		// Repulsion within same layer
-		// Minimum distance is node width + spacing to prevent overlap
-		nodeWidth := float64(h.Config.NodeWidth)
-		minNodeDist := nodeWidth + 40 // node width plus spacing
+		// Start children centered under the parent
+		parentCenterX := xStart + sw/2
+		childStartX := parentCenterX - totalChildWidth/2
 
-		for layer := 0; layer <= maxLayer; layer++ {
-			layerNodeList := layerNodes[layer]
-			for i := 0; i < len(layerNodeList); i++ {
-				for j := i + 1; j < len(layerNodeList); j++ {
-					a := simNodes[layerNodeList[i].ID]
-					b := simNodes[layerNodeList[j].ID]
+		currentX := childStartX
+		for _, childID := range childList {
+			if !positioned[childID] {
+				positionSubtree(childID, currentX)
+			}
+			currentX += subtreeWidth[childID] + float64(h.NodeSpacing)
+		}
+	}
 
-					dx := a.x - b.x
-					dist := math.Abs(dx)
+	// Position each root's subtree
+	currentX := float64(h.Config.Padding)
+	for _, root := range roots {
+		positionSubtree(root, currentX)
+		currentX += subtreeWidth[root] + float64(h.NodeSpacing)*2
+	}
 
-					// If nodes are overlapping, apply strong separation force
-					if dist < minNodeDist {
-						if dist < 1 {
-							dist = 1
-							// Nudge based on ID to break ties
-							if a.node.ID < b.node.ID {
-								dx = -1
-							} else {
-								dx = 1
-							}
-						}
-						// Strong linear force to push apart overlapping nodes
-						force := h.RepulsionForce * (minNodeDist - dist) / minNodeDist
-						if dx < 0 {
-							force = -force
-						}
-						a.fx += force
-						b.fx -= force
-					} else {
-						// Normal repulsion for non-overlapping nodes
-						force := h.RepulsionForce / (dist * dist)
-						if dx < 0 {
-							force = -force
-						}
-						a.fx += force
-						b.fx -= force
+	// Handle nodes with multiple parents (already positioned, but need to adjust)
+	// For DAG nodes with multiple parents, use average of parent positions
+	for layer := 1; layer <= maxLayer; layer++ {
+		for id, l := range layers {
+			if l != layer {
+				continue
+			}
+			parentList := parents[id]
+			if len(parentList) > 1 && positioned[id] {
+				// Node has multiple parents - reposition to average
+				var sumX float64
+				var count int
+				for _, parentID := range parentList {
+					if x, ok := nodeX[parentID]; ok {
+						sumX += x + float64(h.Config.NodeWidth)/2
+						count++
 					}
 				}
-			}
-		}
-
-		// Attraction to connected nodes (average X of neighbors)
-		for id, sn := range simNodes {
-			var targetX float64
-			var count int
-
-			for _, parentID := range parents[id] {
-				if psn, ok := simNodes[parentID]; ok {
-					targetX += psn.x
-					count++
+				if count > 0 {
+					// Center under parents' average position
+					avgParentCenter := sumX / float64(count)
+					nodeX[id] = avgParentCenter - float64(h.Config.NodeWidth)/2
 				}
 			}
-			for _, childID := range children[id] {
-				if csn, ok := simNodes[childID]; ok {
-					targetX += csn.x
-					count++
-				}
-			}
-
-			if count > 0 {
-				targetX /= float64(count)
-				sn.fx += (targetX - sn.x) * h.AttractionForce
-			}
-		}
-
-		// Update velocities and positions
-		for _, sn := range simNodes {
-			sn.vx = (sn.vx + sn.fx) * h.Damping
-
-			maxVel := 30.0
-			if sn.vx > maxVel {
-				sn.vx = maxVel
-			} else if sn.vx < -maxVel {
-				sn.vx = -maxVel
-			}
-
-			sn.x += sn.vx
 		}
 	}
 
-	// Step 4: Normalize positions
-	minX := math.MaxFloat64
-	maxX := -math.MaxFloat64
-	for _, sn := range simNodes {
-		if sn.x < minX {
-			minX = sn.x
+	// Apply positions to nodes
+	maxX := 0.0
+	for id, node := range nodes {
+		x := nodeX[id]
+		if x < float64(h.Config.Padding) {
+			x = float64(h.Config.Padding)
 		}
-		if sn.x > maxX {
-			maxX = sn.x
-		}
-	}
+		node.X = int(x)
+		node.Y = h.Config.Padding + layers[id]*(h.Config.NodeHeight+h.LayerSpacing)
+		node.Width = h.Config.NodeWidth
+		node.Height = h.Config.NodeHeight
 
-	offsetX := float64(h.Config.Padding) - minX
-
-	for layer := 0; layer <= maxLayer; layer++ {
-		y := h.Config.Padding + layer*(h.Config.NodeHeight+h.LayerSpacing)
-		for _, node := range layerNodes[layer] {
-			sn := simNodes[node.ID]
-			node.X = int(sn.x + offsetX)
-			node.Y = y
-			node.Width = h.Config.NodeWidth
-			node.Height = h.Config.NodeHeight
+		if x+float64(h.Config.NodeWidth) > maxX {
+			maxX = x + float64(h.Config.NodeWidth)
 		}
 	}
 
-	width = int(maxX-minX) + h.Config.NodeWidth + h.Config.Padding*2
+	width = int(maxX) + h.Config.Padding
 	height = h.Config.Padding*2 + (maxLayer+1)*(h.Config.NodeHeight+h.LayerSpacing)
 
 	if width < h.Config.MinWidth {
