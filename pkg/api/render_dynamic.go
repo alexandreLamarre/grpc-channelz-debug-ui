@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"html/template"
+	"net"
 	"strings"
 	"time"
 
@@ -65,6 +66,46 @@ type serverRow struct {
 
 func renderTime(t time.Time) string {
 	return t.Format(time.RFC3339)
+}
+
+// renderAddress formats a channelz Address into a human-readable string
+func renderAddress(addr *grpc_channelz_v1.Address) string {
+	if addr == nil {
+		return "-"
+	}
+
+	switch a := addr.GetAddress().(type) {
+	case *grpc_channelz_v1.Address_TcpipAddress:
+		if a.TcpipAddress == nil {
+			return "-"
+		}
+		ip := net.IP(a.TcpipAddress.GetIpAddress())
+		port := a.TcpipAddress.GetPort()
+		if ip.To4() != nil {
+			return fmt.Sprintf("%s:%d", ip.String(), port)
+		}
+		// IPv6 addresses need brackets
+		return fmt.Sprintf("[%s]:%d", ip.String(), port)
+
+	case *grpc_channelz_v1.Address_UdsAddress_:
+		if a.UdsAddress == nil {
+			return "-"
+		}
+		return fmt.Sprintf("unix://%s", a.UdsAddress.GetFilename())
+
+	case *grpc_channelz_v1.Address_OtherAddress_:
+		if a.OtherAddress == nil {
+			return "-"
+		}
+		name := a.OtherAddress.GetName()
+		if name == "" {
+			return "other"
+		}
+		return name
+
+	default:
+		return "-"
+	}
 }
 
 func renderChannelRef(ref *grpc_channelz_v1.ChannelRef) string {

@@ -390,8 +390,8 @@ func (srv *Server) serveChannelZSocket() http.HandlerFunc {
 			{
 				ID:                      sock.Ref.GetSocketId(),
 				Name:                    sock.GetRef().GetName(),
-				LocalAddr:               sock.GetLocal().String(),
-				RemoteAddr:              sock.GetRemote().String(),
+				LocalAddr:               renderAddress(sock.GetLocal()),
+				RemoteAddr:              renderAddress(sock.GetRemote()),
 				RemoteName:              sock.GetRemoteName(),
 				Security:                sock.GetSecurity().String(),
 				StreamsStarted:          data.GetStreamsStarted(),
