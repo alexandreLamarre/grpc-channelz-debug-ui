@@ -112,7 +112,7 @@ func TestRenderAddress(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := renderAddress(tt.addr)
+			result := formatAddress(tt.addr)
 			if result != tt.expected {
 				t.Errorf("renderAddress() = %q, want %q", result, tt.expected)
 			}

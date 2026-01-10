@@ -9,9 +9,17 @@ import (
 	"strings"
 
 	"github.com/alexnadreLamarre/grpc-channelz-debug-ui/pkg/pkg/graph"
-	"github.com/alexnadreLamarre/grpc-channelz-debug-ui/pkg/util"
 	"google.golang.org/grpc/channelz/grpc_channelz_v1"
 )
+
+// parseIDFromPath extracts the numeric ID from a URL path with the given prefix.
+func parseIDFromPath(r *http.Request, prefix string) (int64, error) {
+	path := r.URL.Path
+	if r.URL.RawPath != "" {
+		path = r.URL.RawPath
+	}
+	return strconv.ParseInt(strings.TrimPrefix(path, prefix), 10, 64)
+}
 
 func (srv *Server) serveChannelZServers() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -31,29 +39,8 @@ func (srv *Server) serveChannelZServers() http.HandlerFunc {
 			return
 		}
 
-		var rows []serverRow
-		for _, srv := range resp.GetServer() {
-			d := srv.GetData()
-			rows = append(rows, serverRow{
-				ID:   srv.GetRef().GetServerId(),
-				Name: srv.GetRef().GetName(),
-				//nolint:gosec // G203: HTML is server-generated and trusted
-				ListenSocket: template.HTML(writeList(
-					util.Map(srv.GetListenSocket(), func(ref *grpc_channelz_v1.SocketRef) string {
-						return renderSocketRef(ref)
-					}),
-				)),
-				CreatedAt: renderTime(d.GetTrace().GetCreationTimestamp().AsTime()),
-				//nolint:gosec // G203: HTML is server-generated and trusted
-				Events:          template.HTML(renderEvents(d.GetTrace())),
-				CallsStarted:    d.GetCallsStarted(),
-				CallsSucceeded:  d.GetCallsSucceeded(),
-				CallsFailed:     d.GetCallsFailed(),
-				LastCallStarted: renderTime(d.GetLastCallStartedTimestamp().AsTime()),
-			})
-		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := channelZServersTmpl.Execute(w, rows); err != nil {
+		if err := ServersTable.Render(w, resp.GetServer(), true); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	}
@@ -77,38 +64,8 @@ func (srv *Server) serveChannelZChannels() http.HandlerFunc {
 			return
 		}
 
-		var rows []channelRow
-		for _, ch := range resp.GetChannel() {
-			d := ch.GetData()
-			rows = append(rows, channelRow{
-				ID:        ch.GetRef().GetChannelId(),
-				Name:      ch.GetRef().GetName(),
-				State:     d.GetState().GetState().String(),
-				Target:    d.GetTarget(),
-				CreatedAt: renderTime(d.GetTrace().GetCreationTimestamp().AsTime()),
-				//nolint:gosec // G203: HTML is server-generated and trusted
-				Events:          template.HTML(renderEvents(d.GetTrace())),
-				CallsStarted:    d.GetCallsStarted(),
-				CallsSucceeded:  d.GetCallsSucceeded(),
-				CallsFailed:     d.GetCallsFailed(),
-				LastCallStarted: renderTime(d.GetLastCallStartedTimestamp().AsTime()),
-				//nolint:gosec // G203: HTML is server-generated and trusted
-				SubChannels: template.HTML(writeList(
-					util.Map(ch.GetSubchannelRef(), renderSubChannelRef),
-				)),
-				//nolint:gosec // G203: HTML is server-generated and trusted
-				Channels: template.HTML(writeList(
-					util.Map(ch.GetChannelRef(), renderChannelRef),
-				)),
-				//nolint:gosec // G203: HTML is server-generated and trusted
-				Sockets: template.HTML(writeList(
-					util.Map(ch.GetSocketRef(), renderSocketRef),
-				)),
-			})
-		}
-
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := channelZChannelsTmpl.Execute(w, rows); err != nil {
+		if err := ChannelsTable.Render(w, resp.GetChannel(), true); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	}
@@ -224,55 +181,28 @@ func (srv *Server) serveChannelZServer() http.HandlerFunc {
 			return
 		}
 
-		path := r.URL.Path
-		if r.URL.RawPath != "" {
-			path = r.URL.RawPath
-		}
-		id := strings.TrimPrefix(path, "/channelz/server/")
-		idN, err := strconv.ParseInt(id, 10, 64)
+		id, err := parseIDFromPath(r, "/channelz/server/")
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 
-		resp, err := client.GetServer(r.Context(),
-			&grpc_channelz_v1.GetServerRequest{
-				ServerId: idN,
-			})
+		resp, err := client.GetServer(r.Context(), &grpc_channelz_v1.GetServerRequest{ServerId: id})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
-		}
-
-		s := resp.GetServer()
-		d := s.GetData()
-		rows := []serverRow{
-			{
-				ID:   s.GetRef().GetServerId(),
-				Name: s.GetRef().GetName(),
-				//nolint:gosec // G203: HTML is server-generated and trusted
-				ListenSocket: template.HTML(writeListItems(
-					util.Map(s.GetListenSocket(), func(ref *grpc_channelz_v1.SocketRef) string {
-						return renderSocketRef(ref)
-					}),
-				)),
-				CreatedAt: renderTime(d.GetTrace().GetCreationTimestamp().AsTime()),
-				//nolint:gosec // G203: HTML is server-generated and trusted
-				Events:          template.HTML(renderEvents(d.GetTrace())),
-				CallsStarted:    d.GetCallsStarted(),
-				CallsSucceeded:  d.GetCallsSucceeded(),
-				CallsFailed:     d.GetCallsFailed(),
-				LastCallStarted: renderTime(d.GetLastCallStartedTimestamp().AsTime()),
-			},
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		tmpl := channelZServersTmpl
 		if r.URL.Query().Get("view") == "card" {
-			tmpl = channelZServerCardTmpl
-		}
-		if err := tmpl.Execute(w, rows); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			row := ServerFromProto(resp.GetServer(), false)
+			if err := channelZServerCardTmpl.Execute(w, []serverRow{row}); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+		} else {
+			if err := ServersTable.RenderOne(w, resp.GetServer(), true); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
 		}
 	}
 }
@@ -285,63 +215,28 @@ func (srv *Server) serveChannelZSubChannel() http.HandlerFunc {
 			return
 		}
 
-		path := r.URL.Path
-		if r.URL.RawPath != "" {
-			path = r.URL.RawPath
+		id, err := parseIDFromPath(r, "/channelz/subchannel/")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
 		}
-		id := strings.TrimPrefix(path, "/channelz/subchannel/")
-		idN, err := strconv.ParseInt(id, 10, 64)
+
+		resp, err := client.GetSubchannel(r.Context(), &grpc_channelz_v1.GetSubchannelRequest{SubchannelId: id})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-
-		resp, err := client.GetSubchannel(r.Context(),
-			&grpc_channelz_v1.GetSubchannelRequest{
-				SubchannelId: idN,
-			})
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		var rows []channelRow
-		ch := resp.Subchannel
-		d := ch.GetData()
-		rows = append(rows, channelRow{
-			ID:        ch.GetRef().GetSubchannelId(),
-			Name:      ch.GetRef().GetName(),
-			Type:      "Subchannel",
-			State:     d.GetState().GetState().String(),
-			Target:    d.GetTarget(),
-			CreatedAt: renderTime(d.GetTrace().GetCreationTimestamp().AsTime()),
-			//nolint:gosec // G203: HTML is server-generated and trusted
-			Events:          template.HTML(renderEvents(d.GetTrace())),
-			CallsStarted:    d.GetCallsStarted(),
-			CallsSucceeded:  d.GetCallsSucceeded(),
-			CallsFailed:     d.GetCallsFailed(),
-			LastCallStarted: renderTime(d.GetLastCallStartedTimestamp().AsTime()),
-			//nolint:gosec // G203: HTML is server-generated and trusted
-			SubChannels: template.HTML(writeListItems(
-				util.Map(ch.GetSubchannelRef(), renderSubChannelRef),
-			)),
-			//nolint:gosec // G203: HTML is server-generated and trusted
-			Channels: template.HTML(writeListItems(
-				util.Map(ch.GetChannelRef(), renderChannelRef),
-			)),
-			//nolint:gosec // G203: HTML is server-generated and trusted
-			Sockets: template.HTML(writeListItems(
-				util.Map(ch.GetSocketRef(), renderSocketRef),
-			)),
-		})
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		tmpl := channelZChannelsTmpl
 		if r.URL.Query().Get("view") == "card" {
-			tmpl = channelZChannelCardTmpl
-		}
-		if err := tmpl.Execute(w, rows); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			row := SubchannelFromProto(resp.GetSubchannel(), false)
+			if err := channelZChannelCardTmpl.Execute(w, []channelRow{row}); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+		} else {
+			if err := SubchannelsTable.RenderOne(w, resp.GetSubchannel(), true); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
 		}
 	}
 }
@@ -354,68 +249,28 @@ func (srv *Server) serveChannelZSocket() http.HandlerFunc {
 			return
 		}
 
-		path := r.URL.Path
-		if r.URL.RawPath != "" {
-			path = r.URL.RawPath
-		}
-		id := strings.TrimPrefix(path, "/channelz/socket/")
-		idN, err := strconv.ParseInt(id, 10, 64)
+		id, err := parseIDFromPath(r, "/channelz/socket/")
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 
-		resp, err := client.GetSocket(r.Context(),
-			&grpc_channelz_v1.GetSocketRequest{
-				SocketId: idN,
-			})
+		resp, err := client.GetSocket(r.Context(), &grpc_channelz_v1.GetSocketRequest{SocketId: id})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
-		}
-		sock := resp.GetSocket()
-		data := sock.GetData()
-
-		// Format flow control windows
-		localFCW := "-"
-		if fcw := data.GetLocalFlowControlWindow(); fcw != nil {
-			localFCW = strconv.FormatInt(fcw.GetValue(), 10)
-		}
-		remoteFCW := "-"
-		if fcw := data.GetRemoteFlowControlWindow(); fcw != nil {
-			remoteFCW = strconv.FormatInt(fcw.GetValue(), 10)
-		}
-
-		rows := []socketRow{
-			{
-				ID:                      sock.Ref.GetSocketId(),
-				Name:                    sock.GetRef().GetName(),
-				LocalAddr:               renderAddress(sock.GetLocal()),
-				RemoteAddr:              renderAddress(sock.GetRemote()),
-				RemoteName:              sock.GetRemoteName(),
-				Security:                sock.GetSecurity().String(),
-				StreamsStarted:          data.GetStreamsStarted(),
-				StreamsSucceeded:        data.GetStreamsSucceeded(),
-				StreamsFailed:           data.GetStreamsFailed(),
-				MessagesSent:            data.GetMessagesSent(),
-				MessagesReceived:        data.GetMessagesReceived(),
-				KeepAlivesSent:          data.GetKeepAlivesSent(),
-				LastLocalStreamCreated:  renderTime(data.GetLastLocalStreamCreatedTimestamp().AsTime()),
-				LastRemoteStreamCreated: renderTime(data.GetLastRemoteStreamCreatedTimestamp().AsTime()),
-				LastMessageSent:         renderTime(data.GetLastMessageSentTimestamp().AsTime()),
-				LastMessageReceived:     renderTime(data.GetLastMessageReceivedTimestamp().AsTime()),
-				LocalFlowControlWindow:  localFCW,
-				RemoteFlowControlWindow: remoteFCW,
-			},
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		tmpl := channelZSocketTmpl
 		if r.URL.Query().Get("view") == "card" {
-			tmpl = channelZSocketCardTmpl
-		}
-		if err := tmpl.Execute(w, rows); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			row := SocketFromProto(resp.GetSocket())
+			if err := channelZSocketCardTmpl.Execute(w, []socketRow{row}); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+		} else {
+			if err := SocketsTable.RenderOne(w, resp.GetSocket(), true); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
 		}
 	}
 }
@@ -428,63 +283,28 @@ func (srv *Server) serveChannelZChannel() http.HandlerFunc {
 			return
 		}
 
-		path := r.URL.Path
-		if r.URL.RawPath != "" {
-			path = r.URL.RawPath
+		id, err := parseIDFromPath(r, "/channelz/channel/")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
 		}
-		id := strings.TrimPrefix(path, "/channelz/channel/")
-		idN, err := strconv.ParseInt(id, 10, 64)
+
+		resp, err := client.GetChannel(r.Context(), &grpc_channelz_v1.GetChannelRequest{ChannelId: id})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-
-		resp, err := client.GetChannel(r.Context(),
-			&grpc_channelz_v1.GetChannelRequest{
-				ChannelId: idN,
-			})
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		var rows []channelRow
-		ch := resp.Channel
-		d := ch.GetData()
-		rows = append(rows, channelRow{
-			ID:        ch.GetRef().GetChannelId(),
-			Name:      ch.GetRef().GetName(),
-			Type:      "Channel",
-			State:     d.GetState().GetState().String(),
-			Target:    d.GetTarget(),
-			CreatedAt: renderTime(d.GetTrace().GetCreationTimestamp().AsTime()),
-			//nolint:gosec // G203: HTML is server-generated and trusted
-			Events:          template.HTML(renderEvents(d.GetTrace())),
-			CallsStarted:    d.GetCallsStarted(),
-			CallsSucceeded:  d.GetCallsSucceeded(),
-			CallsFailed:     d.GetCallsFailed(),
-			LastCallStarted: renderTime(d.GetLastCallStartedTimestamp().AsTime()),
-			//nolint:gosec // G203: HTML is server-generated and trusted
-			SubChannels: template.HTML(writeListItems(
-				util.Map(ch.GetSubchannelRef(), renderSubChannelRef),
-			)),
-			//nolint:gosec // G203: HTML is server-generated and trusted
-			Channels: template.HTML(writeListItems(
-				util.Map(ch.GetChannelRef(), renderChannelRef),
-			)),
-			//nolint:gosec // G203: HTML is server-generated and trusted
-			Sockets: template.HTML(writeListItems(
-				util.Map(ch.GetSocketRef(), renderSocketRef),
-			)),
-		})
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		tmpl := channelZChannelsTmpl
 		if r.URL.Query().Get("view") == "card" {
-			tmpl = channelZChannelCardTmpl
-		}
-		if err := tmpl.Execute(w, rows); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			row := ChannelFromProto(resp.GetChannel(), false)
+			if err := channelZChannelCardTmpl.Execute(w, []channelRow{row}); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+		} else {
+			if err := ChannelsTable.RenderOne(w, resp.GetChannel(), true); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
 		}
 	}
 }
