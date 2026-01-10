@@ -58,7 +58,7 @@ func renderChannelRef(ref *grpc_channelz_v1.ChannelRef) string {
 	} else {
 		name = fmt.Sprintf("%d", ref.GetChannelId())
 	}
-	return fmt.Sprintf(`<a href="/channelz/channel/%d"> %s </a>`, ref.GetChannelId(), name)
+	return fmt.Sprintf(`<a href="/channelz/channel/%d?view=card"> %s </a>`, ref.GetChannelId(), name)
 }
 
 func renderSubChannelRef(ref *grpc_channelz_v1.SubchannelRef) string {
@@ -68,7 +68,7 @@ func renderSubChannelRef(ref *grpc_channelz_v1.SubchannelRef) string {
 	} else {
 		name = fmt.Sprintf("%d", ref.GetSubchannelId())
 	}
-	return fmt.Sprintf(`<a href="/channelz/subchannel/%d"> %s </a>`, ref.GetSubchannelId(), name)
+	return fmt.Sprintf(`<a href="/channelz/subchannel/%d?view=card"> %s </a>`, ref.GetSubchannelId(), name)
 }
 
 func renderSocketRef(ref *grpc_channelz_v1.SocketRef) string {
@@ -78,7 +78,7 @@ func renderSocketRef(ref *grpc_channelz_v1.SocketRef) string {
 	} else {
 		name = fmt.Sprintf("%d", ref.GetSocketId())
 	}
-	return fmt.Sprintf(`<a href="/channelz/socket/%d"> %s </a>`, ref.GetSocketId(), name)
+	return fmt.Sprintf(`<a href="/channelz/socket/%d?view=card"> %s </a>`, ref.GetSocketId(), name)
 }
 
 func writeList(items []string) string {
