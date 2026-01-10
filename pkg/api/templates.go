@@ -672,9 +672,9 @@ var dagSVGTemplate = template.Must(template.New("dag-svg").Parse(`
   {{end}}
 
   {{range .Nodes}}
-  <a href="{{.DetailURL}}" target="detail-frame">
-    <g class="node" transform="translate({{.X}}, {{.Y}})" style="cursor: pointer;">
-      <rect width="{{.Width}}" height="{{.Height}}" rx="8" ry="8" fill="url(#state-{{.StateClass}})" stroke="#1f2937" stroke-width="2"/>
+  <a href="{{.DetailURL}}" target="detail-frame" data-node-url="{{.DetailURL}}">
+    <g class="node" transform="translate({{.X}}, {{.Y}})" data-x="{{.X}}" data-y="{{.Y}}" data-width="{{.Width}}" data-height="{{.Height}}" style="cursor: pointer;">
+      <rect class="node-rect" width="{{.Width}}" height="{{.Height}}" rx="8" ry="8" fill="url(#state-{{.StateClass}})" stroke="#1f2937" stroke-width="2"/>
       <text x="{{.TextX}}" y="20" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#fff">{{.TypeLabel}}</text>
       <text x="{{.TextX}}" y="36" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="10" fill="#fff">{{.Label}}</text>
       {{if .State}}<text x="{{.TextX}}" y="50" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="9" fill="rgba(255,255,255,0.8)">{{.State}}</text>{{end}}
@@ -786,14 +786,40 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
             display: flex;
             flex-direction: column;
             background: #1f2937;
+            position: relative;
+            transform: translateX(100%);
+            margin-right: -480px;
+            transition: transform 0.2s ease-out, margin-right 0.2s ease-out;
+        }
+        .detail-panel.open {
+            transform: translateX(0);
+            margin-right: 0;
         }
         .detail-header {
             padding: 16px;
             background: #1f2937;
             border-bottom: 1px solid #374151;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
         }
         .detail-header h2 { font-size: 12px; color: #9ca3af; text-transform: uppercase; letter-spacing: 1px; }
         .detail-header p { font-size: 13px; color: #6b7280; margin-top: 4px; }
+        .close-btn {
+            background: #374151;
+            border: 1px solid #4b5563;
+            color: #d1d5db;
+            width: 28px;
+            height: 28px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 18px;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .close-btn:hover { background: #4b5563; }
         #detail-frame {
             flex: 1;
             border: none;
@@ -805,6 +831,19 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
             color: #6b7280;
         }
         .empty-state h3 { font-size: 16px; margin-bottom: 8px; color: #9ca3af; }
+        /* Selected node highlight */
+        .node-selected .node-rect {
+            stroke: #fbbf24 !important;
+            stroke-width: 4px !important;
+            filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.6));
+        }
+        @keyframes pulse-highlight {
+            0%, 100% { filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.6)); }
+            50% { filter: drop-shadow(0 0 16px rgba(251, 191, 36, 0.9)); }
+        }
+        .node-selected .node-rect {
+            animation: pulse-highlight 1.5s ease-in-out infinite;
+        }
     </style>
 </head>
 <body>
@@ -892,10 +931,13 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
             </div>
             {{end}}
         </div>
-        <div class="detail-panel">
+        <div class="detail-panel" id="detail-panel">
             <div class="detail-header">
-                <h2>Details</h2>
-                <p>Click a node to view details</p>
+                <div>
+                    <h2>Details</h2>
+                    <p id="detail-hint">Click a node to view details</p>
+                </div>
+                <button class="close-btn" onclick="closeDetailPanel()" title="Close">&times;</button>
             </div>
             <iframe id="detail-frame" name="detail-frame" src="about:blank"></iframe>
         </div>
@@ -980,16 +1022,68 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
             }
         });
 
-        // Prevent link clicks during drag
+        // Prevent link clicks during drag and open detail panel on click
         svg.querySelectorAll('a').forEach(function(link) {
             link.addEventListener('click', function(e) {
                 const dx = Math.abs(e.clientX - clickStartX);
                 const dy = Math.abs(e.clientY - clickStartY);
                 if (dx > 5 || dy > 5) {
                     e.preventDefault();
+                } else {
+                    // Open detail panel when node is clicked
+                    openDetailPanel();
+                    // Highlight and center the clicked node
+                    const nodeUrl = link.getAttribute('data-node-url');
+                    if (nodeUrl) {
+                        selectNode(nodeUrl);
+                    }
                 }
             });
         });
+
+        // Select and highlight a node by its URL
+        function selectNode(nodeUrl) {
+            // Remove previous selection
+            svg.querySelectorAll('a.node-selected').forEach(function(el) {
+                el.classList.remove('node-selected');
+            });
+
+            // Find and select the new node
+            const nodeLink = svg.querySelector('a[data-node-url="' + nodeUrl + '"]');
+            if (nodeLink) {
+                nodeLink.classList.add('node-selected');
+                centerOnNode(nodeLink);
+            }
+        }
+
+        // Center the viewport on a node
+        function centerOnNode(nodeLink) {
+            const nodeGroup = nodeLink.querySelector('g.node');
+            if (!nodeGroup) return;
+
+            const nodeX = parseInt(nodeGroup.getAttribute('data-x')) || 0;
+            const nodeY = parseInt(nodeGroup.getAttribute('data-y')) || 0;
+            const nodeWidth = parseInt(nodeGroup.getAttribute('data-width')) || 180;
+            const nodeHeight = parseInt(nodeGroup.getAttribute('data-height')) || 60;
+
+            // Calculate center of node
+            const nodeCenterX = nodeX + nodeWidth / 2;
+            const nodeCenterY = nodeY + nodeHeight / 2;
+
+            // Get viewport dimensions
+            const viewportRect = viewport.getBoundingClientRect();
+            const viewportCenterX = viewportRect.width / 2;
+            const viewportCenterY = viewportRect.height / 2;
+
+            // Calculate pan to center node in viewport
+            panX = viewportCenterX - nodeCenterX * scale;
+            panY = viewportCenterY - nodeCenterY * scale;
+
+            updateTransform();
+        }
+
+        // Expose selectNode globally for iframe navigation
+        window.selectNodeByUrl = selectNode;
 
         // Button controls
         window.zoomIn = function() {
@@ -1011,6 +1105,40 @@ var dagDashboardTemplate = template.Must(template.New("dag-dashboard").Parse(`<!
 
         updateTransform();
     })();
+
+    // Detail panel controls
+    function openDetailPanel() {
+        const panel = document.getElementById('detail-panel');
+        const hint = document.getElementById('detail-hint');
+        if (panel) {
+            panel.classList.add('open');
+        }
+        if (hint) {
+            hint.style.display = 'none';
+        }
+    }
+
+    function closeDetailPanel() {
+        const panel = document.getElementById('detail-panel');
+        const frame = document.getElementById('detail-frame');
+        const hint = document.getElementById('detail-hint');
+        if (panel) {
+            panel.classList.remove('open');
+        }
+        if (frame) {
+            frame.src = 'about:blank';
+        }
+        if (hint) {
+            hint.style.display = 'block';
+        }
+        // Clear node selection
+        const svg = document.querySelector('#svg-viewport svg');
+        if (svg) {
+            svg.querySelectorAll('a.node-selected').forEach(function(el) {
+                el.classList.remove('node-selected');
+            });
+        }
+    }
     </script>
 </body>
 </html>
