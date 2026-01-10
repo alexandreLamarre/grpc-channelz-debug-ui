@@ -140,7 +140,7 @@ func processChannelFromData(data *ChannelZData, graph *DagGraph, stats *DagStats
 		return
 	}
 
-	state := ch.GetData().GetState().String()
+	state := ch.GetData().GetState().GetState().String()
 
 	label := ch.GetRef().GetName()
 	if label == "" {
@@ -217,7 +217,7 @@ func processSubchannelFromData(data *ChannelZData, graph *DagGraph, stats *DagSt
 		return
 	}
 
-	state := sub.GetData().GetState().String()
+	state := sub.GetData().GetState().GetState().String()
 
 	label := sub.GetRef().GetName()
 	if label == "" {
